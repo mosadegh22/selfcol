@@ -1,10 +1,10 @@
 #include "SelfCollisionDeformer.h"
 
-#include <algorithm>
-
 #include <maya/MDataBlock.h>
 #include <maya/MDataHandle.h>
+#include <maya/MFnEnumAttribute.h>
 #include <maya/MFnNumericAttribute.h>
+#include <maya/MFnTypedAttribute.h>
 #include <maya/MItGeometry.h>
 #include <maya/MMatrix.h>
 
@@ -13,9 +13,26 @@ const MString SelfCollisionDeformer::kTypeName("selfCollisionDeformer");
 // Development-only ID. Obtain a unique Autodesk ID before public distribution.
 const MTypeId SelfCollisionDeformer::kTypeId(0x0013B1C0);
 
+MObject SelfCollisionDeformer::aCollisionMode;
+MObject SelfCollisionDeformer::aColliderMesh;
 MObject SelfCollisionDeformer::aCollisionRadius;
+MObject SelfCollisionDeformer::aFalloffRadius;
+MObject SelfCollisionDeformer::aMaxPush;
+MObject SelfCollisionDeformer::aAdjacencyDepth;
+MObject SelfCollisionDeformer::aMaxContacts;
 MObject SelfCollisionDeformer::aIterations;
 MObject SelfCollisionDeformer::aStiffness;
+
+namespace {
+
+MStatus affectOutput(const MObject& attribute)
+{
+    return SelfCollisionDeformer::attributeAffects(
+        attribute,
+        SelfCollisionDeformer::outputGeom);
+}
+
+} // namespace
 
 void* SelfCollisionDeformer::creator()
 {
@@ -25,7 +42,43 @@ void* SelfCollisionDeformer::creator()
 MStatus SelfCollisionDeformer::initialize()
 {
     MStatus status;
+    MFnEnumAttribute enumAttribute;
     MFnNumericAttribute numericAttribute;
+    MFnTypedAttribute typedAttribute;
+
+    aCollisionMode = enumAttribute.create(
+        "collisionMode",
+        "cmo",
+        static_cast<short>(CollisionMode::kSelf),
+        &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    CHECK_MSTATUS_AND_RETURN_IT(enumAttribute.addField(
+        "Self",
+        static_cast<short>(CollisionMode::kSelf)));
+    CHECK_MSTATUS_AND_RETURN_IT(enumAttribute.addField(
+        "External",
+        static_cast<short>(CollisionMode::kExternal)));
+    CHECK_MSTATUS_AND_RETURN_IT(enumAttribute.addField(
+        "Self And External",
+        static_cast<short>(CollisionMode::kSelfAndExternal)));
+    enumAttribute.setKeyable(true);
+    enumAttribute.setStorable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aCollisionMode));
+
+    aColliderMesh = typedAttribute.create(
+        "colliderMesh",
+        "clm",
+        MFnData::kMesh,
+        MObject::kNullObj,
+        &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    typedAttribute.setArray(true);
+    typedAttribute.setUsesArrayDataBuilder(true);
+    typedAttribute.setReadable(false);
+    typedAttribute.setWritable(true);
+    typedAttribute.setStorable(false);
+    typedAttribute.setConnectable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aColliderMesh));
 
     aCollisionRadius = numericAttribute.create(
         "collisionRadius", "cr", MFnNumericData::kDouble, 0.1, &status);
@@ -34,6 +87,42 @@ MStatus SelfCollisionDeformer::initialize()
     numericAttribute.setKeyable(true);
     numericAttribute.setStorable(true);
     CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aCollisionRadius));
+
+    aFalloffRadius = numericAttribute.create(
+        "falloffRadius", "fr", MFnNumericData::kDouble, 1.0, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    numericAttribute.setMin(0.000001);
+    numericAttribute.setKeyable(true);
+    numericAttribute.setStorable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aFalloffRadius));
+
+    aMaxPush = numericAttribute.create(
+        "maxPush", "mp", MFnNumericData::kDouble, 1.0, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    numericAttribute.setMin(0.0);
+    numericAttribute.setKeyable(true);
+    numericAttribute.setStorable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aMaxPush));
+
+    aAdjacencyDepth = numericAttribute.create(
+        "adjacencyDepth", "ad", MFnNumericData::kInt, 2, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    numericAttribute.setMin(0);
+    numericAttribute.setMax(10);
+    numericAttribute.setKeyable(false);
+    numericAttribute.setChannelBox(true);
+    numericAttribute.setStorable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aAdjacencyDepth));
+
+    aMaxContacts = numericAttribute.create(
+        "maxContacts", "mc", MFnNumericData::kInt, 8, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    numericAttribute.setMin(1);
+    numericAttribute.setMax(64);
+    numericAttribute.setKeyable(false);
+    numericAttribute.setChannelBox(true);
+    numericAttribute.setStorable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aMaxContacts));
 
     aIterations = numericAttribute.create(
         "iterations", "it", MFnNumericData::kInt, 4, &status);
@@ -53,9 +142,15 @@ MStatus SelfCollisionDeformer::initialize()
     numericAttribute.setStorable(true);
     CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aStiffness));
 
-    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aCollisionRadius, outputGeom));
-    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aIterations, outputGeom));
-    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aStiffness, outputGeom));
+    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aCollisionMode));
+    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aColliderMesh));
+    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aCollisionRadius));
+    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aFalloffRadius));
+    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aMaxPush));
+    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aAdjacencyDepth));
+    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aMaxContacts));
+    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aIterations));
+    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aStiffness));
 
     return MS::kSuccess;
 }
@@ -70,15 +165,25 @@ MStatus SelfCollisionDeformer::deform(
     (void)localToWorldMatrix;
     (void)geometryIndex;
 
-    // Phase 01 deliberately passes geometry through unchanged.
-    // Reading inputs validates the DG contract and keeps future solver wiring stable.
+    // The CPU implementation remains pass-through at this milestone.
+    // Reading scalar inputs validates the final DG contract.
     const float envelopeValue = dataBlock.inputValue(envelope).asFloat();
-    const double radius = dataBlock.inputValue(aCollisionRadius).asDouble();
+    const short collisionMode = dataBlock.inputValue(aCollisionMode).asShort();
+    const double collisionRadius = dataBlock.inputValue(aCollisionRadius).asDouble();
+    const double falloffRadius = dataBlock.inputValue(aFalloffRadius).asDouble();
+    const double maxPush = dataBlock.inputValue(aMaxPush).asDouble();
+    const int adjacencyDepth = dataBlock.inputValue(aAdjacencyDepth).asInt();
+    const int maxContacts = dataBlock.inputValue(aMaxContacts).asInt();
     const int iterations = dataBlock.inputValue(aIterations).asInt();
     const double stiffness = dataBlock.inputValue(aStiffness).asDouble();
 
     (void)envelopeValue;
-    (void)radius;
+    (void)collisionMode;
+    (void)collisionRadius;
+    (void)falloffRadius;
+    (void)maxPush;
+    (void)adjacencyDepth;
+    (void)maxContacts;
     (void)iterations;
     (void)stiffness;
 
