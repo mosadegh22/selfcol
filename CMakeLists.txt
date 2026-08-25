@@ -30,8 +30,14 @@ else()
     set(MAYA_PLUGIN_SUFFIX ".so")
 endif()
 
-find_library(MAYA_OPENMAYA_LIBRARY OpenMaya PATHS "${MAYA_LIBRARY_DIR}" NO_DEFAULT_PATH REQUIRED)
-find_library(MAYA_FOUNDATION_LIBRARY Foundation PATHS "${MAYA_LIBRARY_DIR}" NO_DEFAULT_PATH REQUIRED)
+find_library(MAYA_OPENMAYA_LIBRARY OpenMaya
+    PATHS "${MAYA_LIBRARY_DIR}"
+    NO_DEFAULT_PATH
+    REQUIRED)
+find_library(MAYA_FOUNDATION_LIBRARY Foundation
+    PATHS "${MAYA_LIBRARY_DIR}"
+    NO_DEFAULT_PATH
+    REQUIRED)
 
 add_library(selfcol SHARED
     src/pluginMain.cpp
@@ -39,8 +45,12 @@ add_library(selfcol SHARED
     src/collision/SpatialHash.cpp
     src/solver/SelfCollisionSolver.cpp)
 
-target_include_directories(selfcol PRIVATE "${MAYA_INCLUDE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(selfcol PRIVATE "${MAYA_OPENMAYA_LIBRARY}" "${MAYA_FOUNDATION_LIBRARY})
+target_include_directories(selfcol PRIVATE
+    "${MAYA_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(selfcol PRIVATE
+    "${MAYA_OPENMAYA_LIBRARY}"
+    "${MAYA_FOUNDATION_LIBRARY}")
 target_compile_definitions(selfcol PRIVATE REQUIRE_IOSTREAM _BOOL)
 
 if(MSVC)
