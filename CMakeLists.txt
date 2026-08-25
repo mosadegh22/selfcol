@@ -46,6 +46,10 @@ find_library(MAYA_FOUNDATION_LIBRARY Foundation
     PATHS "${MAYA_LIBRARY_DIR}"
     NO_DEFAULT_PATH
     REQUIRED)
+find_library(MAYA_CLEW_LIBRARY clew
+    PATHS "${MAYA_LIBRARY_DIR}"
+    NO_DEFAULT_PATH
+    REQUIRED)
 
 add_library(selfcol SHARED
     src/pluginMain.cpp
@@ -61,7 +65,8 @@ target_link_libraries(selfcol PRIVATE
     "${MAYA_OPENMAYA_LIBRARY}"
     "${MAYA_OPENMAYA_ANIM_LIBRARY}"
     "${MAYA_OPENMAYA_RENDER_LIBRARY}"
-    "${MAYA_FOUNDATION_LIBRARY}")
+    "${MAYA_FOUNDATION_LIBRARY}"
+    "${MAYA_CLEW_LIBRARY}")
 target_compile_definitions(selfcol PRIVATE REQUIRE_IOSTREAM _BOOL)
 
 if(MSVC)
