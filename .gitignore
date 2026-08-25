@@ -1,0 +1,25 @@
+# CMake and compiler output
+/build/
+/out/
+CMakeCache.txt
+CMakeFiles/
+*.sln
+*.vcxproj*
+*.mll
+*.so
+*.bundle
+*.pdb
+
+# Maya
+*.ma.swatches
+workspace.mel
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
