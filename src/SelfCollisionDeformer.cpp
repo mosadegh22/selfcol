@@ -23,16 +23,6 @@ MObject SelfCollisionDeformer::aMaxContacts;
 MObject SelfCollisionDeformer::aIterations;
 MObject SelfCollisionDeformer::aStiffness;
 
-namespace {
-
-MStatus affectOutput(const MObject& attribute)
-{
-    return SelfCollisionDeformer::attributeAffects(
-        attribute,
-        SelfCollisionDeformer::outputGeom);
-}
-
-} // namespace
 
 void* SelfCollisionDeformer::creator()
 {
@@ -142,15 +132,15 @@ MStatus SelfCollisionDeformer::initialize()
     numericAttribute.setStorable(true);
     CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aStiffness));
 
-    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aCollisionMode));
-    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aColliderMesh));
-    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aCollisionRadius));
-    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aFalloffRadius));
-    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aMaxPush));
-    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aAdjacencyDepth));
-    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aMaxContacts));
-    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aIterations));
-    CHECK_MSTATUS_AND_RETURN_IT(affectOutput(aStiffness));
+    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aCollisionMode, outputGeom));
+    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aColliderMesh, outputGeom));
+    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aCollisionRadius, outputGeom));
+    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aFalloffRadius, outputGeom));
+    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aMaxPush, outputGeom));
+    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aAdjacencyDepth, outputGeom));
+    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aMaxContacts, outputGeom));
+    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aIterations, outputGeom));
+    CHECK_MSTATUS_AND_RETURN_IT(attributeAffects(aStiffness, outputGeom));
 
     return MS::kSuccess;
 }
