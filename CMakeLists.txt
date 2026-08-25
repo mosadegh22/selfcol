@@ -85,10 +85,16 @@ add_custom_command(TARGET selfcol POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/kernels/selfcol_passthrough.cl"
         "$<TARGET_FILE_DIR:selfcol>/selfcol_passthrough.cl"
-    COMMENT "Copying SelfCol OpenCL kernel next to the plug-in")
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/kernels/build_spatial_hash.cl"
+        "$<TARGET_FILE_DIR:selfcol>/build_spatial_hash.cl"
+    COMMENT "Copying SelfCol OpenCL kernels next to the plug-in")
 
 install(TARGETS selfcol
     RUNTIME DESTINATION plug-ins
     LIBRARY DESTINATION plug-ins)
-install(FILES kernels/selfcol_passthrough.cl DESTINATION plug-ins)
+install(FILES
+    kernels/selfcol_passthrough.cl
+    kernels/build_spatial_hash.cl
+    DESTINATION plug-ins)
 install(DIRECTORY scripts/ DESTINATION scripts)

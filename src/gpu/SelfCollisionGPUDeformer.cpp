@@ -1,5 +1,8 @@
 #include "gpu/SelfCollisionGPUDeformer.h"
+#include "SelfCollisionDeformer.h"
 #include "topology/MeshTopology.h"
+
+#include <algorithm>
 
 #include <maya/MGlobal.h>
 #include <maya/MPlugArray.h>
@@ -46,8 +49,7 @@ private:
         MStringArray* messages,
         bool graphValidation)
     {
-        (void)dataBlock;
-        (void)evaluationNode;
+            (void)evaluationNode;
         (void)outputPlug;
         (void)messages;
         (void)graphValidation;
@@ -166,6 +168,133 @@ MPxGPUDeformer::DeformerStatus SelfCollisionGPUDeformer::evaluate(
         }
     }
 
+    if (!mHashKernel.get()) {
+        const MString hashKernelFile = sKernelDirectory + "/build_spatial_hash.cl";
+        mHashKernel = MOpenCLInfo::getOpenCLKernel(
+            hashKernelFile,
+            "selfcol_build_spatial_hash");
+        if (mHashKernel.isNull()) {
+            MGlobal::displayError("SelfCol GPU: could not compile build_spatial_hash.cl");
+            return kDeformerFailure;
+        }
+
+        std::size_t returnedSize = 0;
+        error = clGetKernelWorkGroupInfo(
+            mHashKernel.get(),
+            MOpenCLInfo::getOpenCLDeviceId(),
+            CL_KERNEL_WORK_GROUP_SIZE,
+            sizeof(std::size_t),
+            &mHashLocalWorkSize,
+            &returnedSize);
+        MOpenCLInfo::checkCLErrorStatus(error);
+
+        if (error != CL_SUCCESS || returnedSize == 0 || mHashLocalWorkSize == 0) {
+            return kDeformerFailure;
+        }
+    }
+
+    if (!mHashBuffersInitialized) {
+        const cl_context context = MOpenCLInfo::getOpenCLContext();
+        mHashKeys = MOpenCLBuffer(context, CL_MEM_READ_WRITE);
+        mHashVertexIndices = MOpenCLBuffer(context, CL_MEM_READ_WRITE);
+        mHashBuffersInitialized = true;
+    }
+
+    const std::size_t hashBufferBytes =
+        static_cast<std::size_t>(vertexCount) * sizeof(cl_uint);
+    error = mHashKeys.ensureBufferSize(hashBufferBytes);
+    MOpenCLInfo::checkCLErrorStatus(error);
+    if (error != CL_SUCCESS) {
+        return kDeformerFailure;
+    }
+    error = mHashVertexIndices.ensureBufferSize(hashBufferBytes);
+    MOpenCLInfo::checkCLErrorStatus(error);
+    if (error != CL_SUCCESS) {
+        return kDeformerFailure;
+    }
+
+    const float collisionRadius = static_cast<float>(
+        dataBlock.inputValue(SelfCollisionDeformer::aCollisionRadius).asDouble());
+    const float cellSize = std::max(collisionRadius * 2.0f, 1.0e-6f);
+
+    const std::size_t hashRemainder = vertexCount % mHashLocalWorkSize;
+    const std::size_t hashGlobalWorkSize = hashRemainder == 0
+        ? vertexCount
+        : vertexCount + (mHashLocalWorkSize - hashRemainder);
+
+    unsigned int hashArgumentIndex = 0;
+    error = clSetKernelArg(
+        mHashKernel.get(),
+        hashArgumentIndex++,
+        sizeof(cl_mem),
+        const_cast<void*>(static_cast<const void*>(
+            mHashKeys.buffer().getReadOnlyRef())));
+    MOpenCLInfo::checkCLErrorStatus(error);
+    if (error != CL_SUCCESS) {
+        return kDeformerFailure;
+    }
+    error = clSetKernelArg(
+        mHashKernel.get(),
+        hashArgumentIndex++,
+        sizeof(cl_mem),
+        const_cast<void*>(static_cast<const void*>(
+            mHashVertexIndices.buffer().getReadOnlyRef())));
+    MOpenCLInfo::checkCLErrorStatus(error);
+    if (error != CL_SUCCESS) {
+        return kDeformerFailure;
+    }
+    error = clSetKernelArg(
+        mHashKernel.get(),
+        hashArgumentIndex++,
+        sizeof(cl_mem),
+        const_cast<void*>(static_cast<const void*>(
+            inputPositions.buffer().getReadOnlyRef())));
+    MOpenCLInfo::checkCLErrorStatus(error);
+    if (error != CL_SUCCESS) {
+        return kDeformerFailure;
+    }
+    error = clSetKernelArg(
+        mHashKernel.get(),
+        hashArgumentIndex++,
+        sizeof(cl_uint),
+        const_cast<cl_uint*>(&vertexCount));
+    MOpenCLInfo::checkCLErrorStatus(error);
+    if (error != CL_SUCCESS) {
+        return kDeformerFailure;
+    }
+    error = clSetKernelArg(
+        mHashKernel.get(),
+        hashArgumentIndex++,
+        sizeof(float),
+        const_cast<float*>(&cellSize));
+    MOpenCLInfo::checkCLErrorStatus(error);
+    if (error != CL_SUCCESS) {
+        return kDeformerFailure;
+    }
+
+    cl_event hashInputEvents[1] = {nullptr};
+    cl_uint hashInputEventCount = 0;
+    if (inputPositions.bufferReadyEvent().get()) {
+        hashInputEvents[hashInputEventCount++] =
+            inputPositions.bufferReadyEvent().get();
+    }
+
+    MAutoCLEvent hashFinishedEvent;
+    error = clEnqueueNDRangeKernel(
+        MOpenCLInfo::getMayaDefaultOpenCLCommandQueue(),
+        mHashKernel.get(),
+        1,
+        nullptr,
+        &hashGlobalWorkSize,
+        &mHashLocalWorkSize,
+        hashInputEventCount,
+        hashInputEventCount ? hashInputEvents : nullptr,
+        hashFinishedEvent.getReferenceForAssignment());
+    MOpenCLInfo::checkCLErrorStatus(error);
+    if (error != CL_SUCCESS) {
+        return kDeformerFailure;
+    }
+
     const std::size_t remainder = vertexCount % mLocalWorkSize;
     const std::size_t globalWorkSize = remainder == 0
         ? vertexCount
@@ -225,13 +354,16 @@ MPxGPUDeformer::DeformerStatus SelfCollisionGPUDeformer::evaluate(
         return kDeformerFailure;
     }
 
-    cl_event inputEvents[2] = {nullptr, nullptr};
+    cl_event inputEvents[3] = {nullptr, nullptr, nullptr};
     cl_uint inputEventCount = 0;
     if (inputPositions.bufferReadyEvent().get()) {
         inputEvents[inputEventCount++] = inputPositions.bufferReadyEvent().get();
     }
     if (mTopologyBuffer.bufferReadyEvent().get()) {
         inputEvents[inputEventCount++] = mTopologyBuffer.bufferReadyEvent().get();
+    }
+    if (hashFinishedEvent.get()) {
+        inputEvents[inputEventCount++] = hashFinishedEvent.get();
     }
 
     MAutoCLEvent kernelFinishedEvent;
@@ -257,7 +389,9 @@ MPxGPUDeformer::DeformerStatus SelfCollisionGPUDeformer::evaluate(
     if (!mReportedActive) {
         MString message("SelfCol GPU active: topology buffer uploaded (");
         message += static_cast<int>(mTopologyElementCount);
-        message += " ints) and validated by OpenCL.";
+        message += " ints); spatial hash keys generated for ";
+        message += static_cast<int>(vertexCount);
+        message += " vertices.";
         MGlobal::displayInfo(message);
         mReportedActive = true;
     }
@@ -271,8 +405,16 @@ void SelfCollisionGPUDeformer::terminate()
         MOpenCLInfo::releaseOpenCLKernel(mKernel);
         mKernel.reset();
     }
+    if (mHashKernel.get()) {
+        MOpenCLInfo::releaseOpenCLKernel(mHashKernel);
+        mHashKernel.reset();
+    }
     mTopologyBuffer.reset();
+    mHashKeys.reset();
+    mHashVertexIndices.reset();
     mTopologyElementCount = 0;
     mLocalWorkSize = 0;
+    mHashLocalWorkSize = 0;
+    mHashBuffersInitialized = false;
     mReportedActive = false;
 }

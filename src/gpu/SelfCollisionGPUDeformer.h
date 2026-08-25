@@ -43,8 +43,15 @@ private:
     static MString sKernelDirectory;
 
     MAutoCLKernel mKernel;
+    MAutoCLKernel mHashKernel;
+
     MOpenCLBuffer mTopologyBuffer;
+    MOpenCLBuffer mHashKeys;
+    MOpenCLBuffer mHashVertexIndices;
+
     unsigned int mTopologyElementCount = 0;
     std::size_t mLocalWorkSize = 0;
+    std::size_t mHashLocalWorkSize = 0;
+    bool mHashBuffersInitialized = false;
     bool mReportedActive = false;
 };
