@@ -1,14 +1,15 @@
 # Maya Self Collision
 
-A staged C++ self-collision deformer for Autodesk Maya. Phase 01 establishes the plug-in boundary, dependency-graph node, build system, collision data types, broad-phase container, solver boundary, and smoke test.
+A staged C++/OpenCL self-collision deformer for Autodesk Maya.
 
-## Phase 01 status
+## Current milestone: GPU pass-through
 
-- `selfCollisionDeformer` registers as an `MPxDeformerNode`.
-- Geometry is intentionally passed through unchanged.
-- Inputs: `collisionRadius`, `iterations`, `stiffness`, and Maya's inherited `envelope`.
-- Spatial hash and projection solver are isolated from Maya node registration.
-- Development target: Maya 2025, C++17, CMake 3.20+.
+The plug-in now has two execution layers:
+
+- `SelfCollisionDeformer`: Maya DG node and CPU fallback.
+- `SelfCollisionGPUDeformer`: `MPxGPUDeformer` override registered with Maya's deformer evaluator.
+
+The OpenCL pass-through kernel proves that Maya can keep positions on the GPU and execute our override before collision logic is added.
 
 ## Build on Windows
 
@@ -17,33 +18,38 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DMAYA_LOCATION="C:/Progra
 cmake --build build --config Release
 ```
 
-The binary is emitted as `build/Release/selfcol.mll`.
+Expected files:
 
-## Quick Maya test
-
-Add the build directory to `MAYA_PLUG_IN_PATH`, load `selfcol.mll`, select a polygon mesh, and run:
-
-```python
-import sys
-sys.path.append(r"<repo>/scripts")
-import selfcol
-node = selfcol.create()
-print(node)
+```text
+build/Release/selfcol.mll
+build/Release/selfcol_passthrough.cl
 ```
 
-For a headless smoke test:
+Both files must remain in the same directory.
 
-```powershell
-mayapy tests/smoke_test.py
+## Maya GPU smoke test
+
+1. Load `selfcol.mll`.
+2. Enable Parallel evaluation and GPU Override.
+3. Create a polygon mesh and apply `selfCollisionDeformer`.
+4. Animate or move an upstream deformer so Maya evaluates the chain.
+
+A successful GPU evaluation prints:
+
+```text
+SelfCol GPU override active: OpenCL pass-through kernel executed.
 ```
 
-## Planned phases
+The mesh should remain visually unchanged at this milestone.
 
-1. Plug-in scaffold and DG contract — complete.
-2. Mesh topology cache and adjacency exclusion.
-3. Broad-phase candidate generation.
-4. Vertex-triangle narrow phase.
-5. Iterative correction, weights, and temporal stability.
-6. Parallelism, visualization, profiling, and packaging.
+## Planned milestones
+
+1. CPU node and build scaffold — complete.
+2. GPU registration and OpenCL pass-through — complete.
+3. Mesh topology and adjacency data.
+4. GPU spatial hash.
+5. Vertex-triangle narrow phase.
+6. Iterative collision projection.
+7. Profiling, visualization, and packaging.
 
 > The node type ID is development-only. Obtain a unique Autodesk-issued ID before distributing the plug-in.
