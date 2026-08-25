@@ -1,4 +1,5 @@
 #include "gpu/SelfCollisionGPUDeformer.h"
+#include "topology/MeshTopology.h"
 
 #include <maya/MGlobal.h>
 #include <maya/MPlugArray.h>
@@ -131,6 +132,17 @@ MPxGPUDeformer::DeformerStatus SelfCollisionGPUDeformer::evaluate(
 
     cl_int error = CL_SUCCESS;
 
+    error = uploadFixedSetupData(
+        selfcol::topology::MeshTopology::kBufferName,
+        mTopologyBuffer,
+        error,
+        &mTopologyElementCount);
+    MOpenCLInfo::checkCLErrorStatus(error);
+    if (error != CL_SUCCESS || mTopologyElementCount < 7) {
+        MGlobal::displayError("SelfCol GPU: topology buffer upload failed.");
+        return kDeformerFailure;
+    }
+
     if (!mKernel.get()) {
         const MString kernelFile = sKernelDirectory + "/selfcol_passthrough.cl";
         mKernel = MOpenCLInfo::getOpenCLKernel(kernelFile, "selfcol_passthrough");
@@ -192,10 +204,34 @@ MPxGPUDeformer::DeformerStatus SelfCollisionGPUDeformer::evaluate(
         return kDeformerFailure;
     }
 
-    cl_event inputEvents[1] = {nullptr};
+    error = clSetKernelArg(
+        mKernel.get(),
+        argumentIndex++,
+        sizeof(cl_mem),
+        const_cast<void*>(static_cast<const void*>(
+            mTopologyBuffer.buffer().getReadOnlyRef())));
+    MOpenCLInfo::checkCLErrorStatus(error);
+    if (error != CL_SUCCESS) {
+        return kDeformerFailure;
+    }
+
+    error = clSetKernelArg(
+        mKernel.get(),
+        argumentIndex++,
+        sizeof(cl_uint),
+        &mTopologyElementCount);
+    MOpenCLInfo::checkCLErrorStatus(error);
+    if (error != CL_SUCCESS) {
+        return kDeformerFailure;
+    }
+
+    cl_event inputEvents[2] = {nullptr, nullptr};
     cl_uint inputEventCount = 0;
     if (inputPositions.bufferReadyEvent().get()) {
         inputEvents[inputEventCount++] = inputPositions.bufferReadyEvent().get();
+    }
+    if (mTopologyBuffer.bufferReadyEvent().get()) {
+        inputEvents[inputEventCount++] = mTopologyBuffer.bufferReadyEvent().get();
     }
 
     MAutoCLEvent kernelFinishedEvent;
@@ -219,7 +255,10 @@ MPxGPUDeformer::DeformerStatus SelfCollisionGPUDeformer::evaluate(
     outputData.setBuffer(outputPositions);
 
     if (!mReportedActive) {
-        MGlobal::displayInfo("SelfCol GPU override active: OpenCL pass-through kernel executed.");
+        MString message("SelfCol GPU active: topology buffer uploaded (");
+        message += static_cast<int>(mTopologyElementCount);
+        message += " ints) and validated by OpenCL.";
+        MGlobal::displayInfo(message);
         mReportedActive = true;
     }
 
@@ -232,6 +271,8 @@ void SelfCollisionGPUDeformer::terminate()
         MOpenCLInfo::releaseOpenCLKernel(mKernel);
         mKernel.reset();
     }
+    mTopologyBuffer.reset();
+    mTopologyElementCount = 0;
     mLocalWorkSize = 0;
     mReportedActive = false;
 }

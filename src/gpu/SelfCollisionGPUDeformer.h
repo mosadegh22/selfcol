@@ -3,6 +3,7 @@
 #include <cstddef>
 
 #include <maya/MGPUDeformerRegistry.h>
+#include <maya/MOpenCLBuffer.h>
 #include <maya/MOpenCLInfo.h>
 #include <maya/MPxGPUDeformer.h>
 #include <maya/MString.h>
@@ -42,6 +43,8 @@ private:
     static MString sKernelDirectory;
 
     MAutoCLKernel mKernel;
+    MOpenCLBuffer mTopologyBuffer;
+    unsigned int mTopologyElementCount = 0;
     std::size_t mLocalWorkSize = 0;
     bool mReportedActive = false;
 };
