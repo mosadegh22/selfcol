@@ -18,6 +18,10 @@ public:
     static void* creator();
     static MStatus initialize();
 
+    MObject getFixedSetupData(
+        const MString& name,
+        unsigned int geometryIndex) override;
+
     MStatus deform(
         MDataBlock& dataBlock,
         MItGeometry& geometryIterator,

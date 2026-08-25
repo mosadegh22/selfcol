@@ -55,6 +55,7 @@ add_library(selfcol SHARED
     src/pluginMain.cpp
     src/SelfCollisionDeformer.cpp
     src/gpu/SelfCollisionGPUDeformer.cpp
+    src/topology/MeshTopology.cpp
     src/collision/SpatialHash.cpp
     src/solver/SelfCollisionSolver.cpp)
 

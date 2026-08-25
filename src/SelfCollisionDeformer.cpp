@@ -1,4 +1,5 @@
 #include "SelfCollisionDeformer.h"
+#include "topology/MeshTopology.h"
 
 #include <maya/MDataBlock.h>
 #include <maya/MDataHandle.h>
@@ -7,6 +8,7 @@
 #include <maya/MFnTypedAttribute.h>
 #include <maya/MItGeometry.h>
 #include <maya/MMatrix.h>
+#include <maya/MPlug.h>
 
 const MString SelfCollisionDeformer::kTypeName("selfCollisionDeformer");
 
@@ -178,4 +180,44 @@ MStatus SelfCollisionDeformer::deform(
     (void)stiffness;
 
     return MS::kSuccess;
+}
+
+MObject SelfCollisionDeformer::getFixedSetupData(
+    const MString& name,
+    unsigned int geometryIndex)
+{
+    if (name != selfcol::topology::MeshTopology::kBufferName) {
+        return MObject::kNullObj;
+    }
+
+    MStatus status;
+    MPlug inputArrayPlug(thisMObject(), input);
+    MPlug inputElementPlug =
+        inputArrayPlug.elementByLogicalIndex(geometryIndex, &status);
+    if (!status) {
+        return MObject::kNullObj;
+    }
+
+    MPlug inputGeometryPlug = inputElementPlug.child(inputGeom, &status);
+    if (!status) {
+        return MObject::kNullObj;
+    }
+
+    MObject meshData;
+    status = inputGeometryPlug.getValue(meshData);
+    if (!status || meshData.isNull()) {
+        return MObject::kNullObj;
+    }
+
+    int adjacencyDepth = 2;
+    MPlug adjacencyPlug(thisMObject(), aAdjacencyDepth);
+    status = adjacencyPlug.getValue(adjacencyDepth);
+    if (!status) {
+        return MObject::kNullObj;
+    }
+
+    return selfcol::topology::MeshTopology::buildPackedData(
+        meshData,
+        static_cast<unsigned int>(adjacencyDepth),
+        &status);
 }
