@@ -34,6 +34,10 @@ find_library(MAYA_OPENMAYA_LIBRARY OpenMaya
     PATHS "${MAYA_LIBRARY_DIR}"
     NO_DEFAULT_PATH
     REQUIRED)
+find_library(MAYA_OPENMAYA_ANIM_LIBRARY OpenMayaAnim
+    PATHS "${MAYA_LIBRARY_DIR}"
+    NO_DEFAULT_PATH
+    REQUIRED)
 find_library(MAYA_FOUNDATION_LIBRARY Foundation
     PATHS "${MAYA_LIBRARY_DIR}"
     NO_DEFAULT_PATH
@@ -50,6 +54,7 @@ target_include_directories(selfcol PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(selfcol PRIVATE
     "${MAYA_OPENMAYA_LIBRARY}"
+    "${MAYA_OPENMAYA_ANIM_LIBRARY}"
     "${MAYA_FOUNDATION_LIBRARY}")
 target_compile_definitions(selfcol PRIVATE REQUIRE_IOSTREAM _BOOL)
 
